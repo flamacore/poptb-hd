@@ -1,0 +1,26 @@
+Populous: The Beginning HD
+https://github.com/flamacore/poptb-hd
+
+Install
+1. Open the game folder, the one with D3DPopTB.exe
+   (GOG: C:\Program Files (x86)\GOG Galaxy\Games\Populous 3).
+2. If there is a ddraw.dll already (GOG ships one), rename it to ddraw.dll.gog.
+3. Copy ddraw.dll, poprt.exe and poprt_nvngx.dll_forwarder.dll into the folder.
+   poprt.exe and the forwarder are optional: without them you get everything
+   except ray tracing and DLSS.
+4. DLSS (optional, NVIDIA RTX): also put NVIDIA's nvngx_dlss.dll in the folder,
+   from https://github.com/NVIDIA/DLSS (lib/Windows_x86_64/rel/). For the
+   unofficial DLSS 5 model, also nvngx_dlssnr.dll. Neither is included.
+5. Start Populous: The Beginning as usual.
+
+In game
+  Ctrl+O            settings (Save writes poptb-hd.ini)
+  Ctrl+Shift+O      HD off and on, to compare
+  Mouse wheel       zoom
+  Middle drag       turn and tilt the camera (Shift + middle drag: the game's pan)
+
+Uninstall: delete ddraw.dll, poprt.exe and poprt_nvngx.dll_forwarder.dll, and
+rename ddraw.dll.gog back to ddraw.dll.
+
+Problems: poptb-hd.log and poprt.log in the game folder say what was found and
+why something is off. Please attach both to an issue on GitHub.

@@ -1,0 +1,5 @@
+build/
+poprt/bin/
+dist/
+*.obj
+*.pdb
