@@ -27,6 +27,7 @@ GLuint r_texture(Surface* s);
 void apply_state(const RState& st, int tag);
 void r_dump_target(const char* path, Target& t);
 uint32_t r_frameno();
+std::string r_memory_left();
 GLuint r_vao(); // the frame's vertices (TLV layout), valid after r_draw_cmds
 
 // what a draw is, for lighting (written to the normal target's w)
@@ -86,6 +87,14 @@ GLuint gl_program(const char* name, std::initializer_list<std::pair<GLenum, std:
 bool fft_waves_update(double time, float amp);
 void fft_waves_bind(GLuint prog, int unit); // the program in use: textures on unit, unit + 1
 extern const char* FFT_WAVES_GLSL;
+
+// clarity.cpp: model textures redrawn sharp at 4x
+const int CLARITY_SCALE = 4;
+bool clarity_wanted(const Surface* s);
+bool clarity_fits(const std::vector<uint32_t>& px); // a model's texture by its pixels too (and the shaders work)
+void clarity_draw(std::vector<uint32_t> px, GLuint out);
+void people_prepare(const std::vector<DrawCmd>& cmds, std::vector<TLV>& vs, const std::vector<uint8_t>& tags); // people too; adds vertices
+bool people_draw_hook(size_t i, const DrawCmd& c, int tag); // true: drawn here
 
 // models.cpp: the game's 3D models smoothed (Phong tessellation on welded vertex normals, creases kept)
 void models_prepare(const std::vector<DrawCmd>& cmds, const std::vector<TLV>& vs, const std::vector<uint8_t>& tags, int vw, int vh);

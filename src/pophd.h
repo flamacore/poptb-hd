@@ -67,6 +67,8 @@ struct Config {
 		float foam = 1.0f;
 		int smooth_models = 1;      // rounded models: Phong tessellation on smoothed normals, sharp edges kept
 		float model_smoothness = 0.75f;
+		int sharp_models = 1;       // building and object textures redrawn sharp at 4x (clarity.cpp)
+		int sharp_people = 1;       // people and other sprites too
 		float relief = 1.0f;        // bumps from the textures' brightness (normals): the landscape
 		float relief_models = 0.8f; // and models
 		// poprt.exe (DXR GPU): ray tracing of the frame's triangles
@@ -238,6 +240,8 @@ struct Surface {
 	GLuint gltex = 0;
 	bool dirty = true;
 	uint32_t pal_serial = 0;
+	int gl_scale = 1;       // gltex's size over the texture's
+	bool sharp = false;     // clarity_wanted() when it was converted
 	bool tex_alpha = false; // the texture has an alpha channel (or a colour key)
 	DWORD handle = 0;       // D3D texture handle
 	// GDI

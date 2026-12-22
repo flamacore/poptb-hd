@@ -22,7 +22,6 @@
 #include <array>
 #include <cmath>
 #include <cstring>
-#include <unordered_map>
 
 // ---------------------------------------------------------------- the map, per frame
 static const int N = 128;
@@ -33,6 +32,7 @@ struct Snapshot {
 	bool valid = false, active = false;   // read; terrain features on for this frame
 	float H[N * N];                       // drawn heights: land as the game has it, the sea as a sea bed
 	float G[N * N];                       // the game's heights (the sea at 0)
+	float shore[N * N];                   // 1 along the water's edge, 0 from about 2.5 cells away (shore_shift)
 	uint8_t water[N * N], split[N * N];
 	float land[N * N * 4];                // the cell painter's corners: light, height row, cliff, 0
 	uint16_t pivot_x = 0, pivot_z = 0;    // camera pivot (map units, 512 per cell)
@@ -57,27 +57,34 @@ static float seabed(float d) { return std::min(10.f * powf(d, 1.5f) + 6.f * d, 5
 
 static void build_seabed(Snapshot& s)
 {
-	// distance to land on the torus: chamfer passes (1, sqrt 2), twice round for the wrap
-	static float dist[N * N];
+	// each point's distance to the nearest one on the other side of the coast, on the torus: chamfer passes (1, sqrt 2),
+	// twice round for the wrap
+	static float dist[N * N], other[N * N];
 	const float INF = 1e9f;
-	for (int i = 0; i < N * N; i++) dist[i] = s.water[i] ? INF : 0;
-	for (int round = 0; round < 2; round++) {
-		for (int z = 0; z < N; z++)
-			for (int x = 0; x < N; x++) {
-				float& d = dist[z * N + x];
-				d = std::min({ d, dist[z * N + wrap(x - 1)] + 1, dist[wrap(z - 1) * N + x] + 1, dist[wrap(z - 1) * N + wrap(x - 1)] + 1.4142f,
-				               dist[wrap(z - 1) * N + wrap(x + 1)] + 1.4142f });
-			}
-		for (int z = N - 1; z >= 0; z--)
-			for (int x = N - 1; x >= 0; x--) {
-				float& d = dist[z * N + x];
-				d = std::min({ d, dist[z * N + wrap(x + 1)] + 1, dist[wrap(z + 1) * N + x] + 1, dist[wrap(z + 1) * N + wrap(x + 1)] + 1.4142f,
-				               dist[wrap(z + 1) * N + wrap(x - 1)] + 1.4142f });
-			}
-	}
+	auto chamfer = [&](float* o, uint8_t from) { // to the nearest point whose water flag isn't from
+		for (int i = 0; i < N * N; i++) o[i] = s.water[i] == from ? INF : 0;
+		for (int round = 0; round < 2; round++) {
+			for (int z = 0; z < N; z++)
+				for (int x = 0; x < N; x++) {
+					float& d = o[z * N + x];
+					d = std::min({ d, o[z * N + wrap(x - 1)] + 1, o[wrap(z - 1) * N + x] + 1, o[wrap(z - 1) * N + wrap(x - 1)] + 1.4142f,
+					               o[wrap(z - 1) * N + wrap(x + 1)] + 1.4142f });
+				}
+			for (int z = N - 1; z >= 0; z--)
+				for (int x = N - 1; x >= 0; x--) {
+					float& d = o[z * N + x];
+					d = std::min({ d, o[z * N + wrap(x + 1)] + 1, o[wrap(z + 1) * N + x] + 1, o[wrap(z + 1) * N + wrap(x + 1)] + 1.4142f,
+					               o[wrap(z + 1) * N + wrap(x - 1)] + 1.4142f });
+				}
+		}
+	};
+	chamfer(dist, 1), chamfer(other, 0);
 	// with the game's own sea drawn instead of the new one, its points stay where the game puts them (its waves' middle)
 	bool ocean = cfg.hd.ocean && cfg.hd.terrain_tess;
-	for (int i = 0; i < N * N; i++) s.H[i] = !s.water[i] ? s.G[i] : ocean ? -seabed(dist[i] >= INF ? 40.f : dist[i]) : GAME_SEA;
+	for (int i = 0; i < N * N; i++) {
+		s.H[i] = !s.water[i] ? s.G[i] : ocean ? -seabed(dist[i] >= INF ? 40.f : dist[i]) : GAME_SEA;
+		s.shore[i] = ocean ? std::clamp(2.6f - std::max(dist[i], other[i]), 0.f, 1.f) : 0;
+	}
 }
 
 // ---------------------------------------------------------------- the landscape's colours (the game's cell painter, 0x4bf860)
@@ -186,13 +193,56 @@ static inline float bspline(float a, float b, float c, float d, float t)
 	return (s * s * s * a + (3 * t3 - 6 * t2 + 4) * b + (-3 * t3 + 3 * t2 + 3 * t + 1) * c + t3 * d) / 6;
 }
 
+// a cubic B-spline over a wrapping n x n grid of st floats a point, its c-th
+static float spline_at(const float* f, int n, int st, int c, float x, float z)
+{
+	int cx = (int)floorf(x), cz = (int)floorf(z);
+	float q[4];
+	for (int j = 0; j < 4; j++) {
+		const float* row = f + ((cz + j - 1) & (n - 1)) * n * st + c;
+		q[j] = bspline(row[((cx - 1) & (n - 1)) * st], row[(cx & (n - 1)) * st], row[((cx + 1) & (n - 1)) * st], row[((cx + 2) & (n - 1)) * st], x - cx);
+	}
+	return bspline(q[0], q[1], q[2], q[3], z - cz);
+}
+
+// The coast's points lie on the grid, so the waterline would run along it too, straight with square corners. Along the
+// water's edge the surface (and its colours) is taken from a little to the side instead, up to a cell: bends 4, 1 and
+// half a cell apart, the same on every frame and where the map wraps. (Tried on the 42 maps of the game's levels: with
+// more, or finer bends, slopes get dents and the coast breaks into specks.)
+static const int WN = 2 * N;
+static const float* shift_field() // x, z per half cell
+{
+	static const std::vector<float> f = [] {
+		std::vector<float> o(WN * WN * 2, 0.f), a;
+		uint32_t seed = 0x2545f491u;
+		for (auto [n, amp] : { std::pair(N / 4, 2.f), std::pair(N, 1.4f), std::pair(WN, 0.35f) }) {
+			a.resize(n * n * 2);
+			for (float& v : a) seed ^= seed << 13, seed ^= seed >> 17, seed ^= seed << 5, v = amp * ((seed & 0xffffff) / float(0x7fffff) - 1);
+			for (int i = 0; i < WN * WN * 2; i++)
+				o[i] += n == WN ? a[i] : spline_at(a.data(), n, 2, i & 1, float(i / 2 % WN) * n / WN, float(i / 2 / WN) * n / WN);
+		}
+		for (float& v : o) v = std::clamp(v, -0.95f, 0.95f); // less than a cell: the game draws no land further out
+		return o;
+	}();
+	return f.data();
+}
+static void shore_shift(const Snapshot& s, float& mx, float& mz)
+{
+	float w = spline_at(s.shore, N, 1, 0, mx, mz);
+	if (w <= 0) return;
+	float x = 2 * mx, z = 2 * mz;
+	mx += w * spline_at(shift_field(), WN, 2, 0, x, z), mz += w * spline_at(shift_field(), WN, 2, 1, x, z);
+}
+
 // Height at map coordinates (cells, any range: the map wraps). Two surfaces through the map's 4 x 4 points around:
 // a monotone cubic that passes through every point (hills keep their heights, flat stays flat), and near the water's
 // edge a cubic B-spline, which doesn't pass through them but smooths: the coast is a ring of height 0 points on the
 // grid, a staircase on every diagonal, and the B-spline's waterline runs along it as a natural curve. (SMOOTH_CS is
 // the same on the GPU.)
-static float smooth_h(const float* H, float mx, float mz)
+static float smooth_h(const Snapshot& s, float mx, float mz)
 {
+	shore_shift(s, mx, mz);
+	const float* H = s.H;
 	int cx = (int)floorf(mx), cz = (int)floorf(mz);
 	float u = mx - cx, v = mz - cz;
 	float r[4], q[4];
@@ -275,7 +325,7 @@ static inline float smoothstep_(float a, float b, float x)
 // the sea's height at map coordinates (game units above the sea level)
 static float wave_y(const Snapshot& s, float mx, float mz)
 {
-	float depth = SEA_LEVEL - smooth_h(s.H, mx, mz);
+	float depth = SEA_LEVEL - smooth_h(s, mx, mz);
 	float px = mx * 256, pz = mz * 256, y = 0;
 	for (int i = 0; i < NW_DISP; i++) {
 		const Wave& w = g_waves[i];
@@ -296,7 +346,7 @@ int32_t terrain_lift(int32_t ix, int32_t ih, int32_t iz)
 		if (!cfg.hd.ocean || ih > 200) return ih;
 		return ih + (int32_t)lroundf(SEA_LEVEL - GAME_SEA + wave_y(s, mx, mz));
 	}
-	float nh = ih + smooth_h(s.H, mx, mz) - ground_h(s, mx, mz);
+	float nh = ih + smooth_h(s, mx, mz) - ground_h(s, mx, mz);
 	if (ih >= SEA_LEVEL && nh < SEA_LEVEL) nh = SEA_LEVEL; // what stood on dry land stays out of the water
 	return (int32_t)lroundf(nh);
 }
@@ -411,7 +461,9 @@ void terrain_prepare(const std::vector<DrawCmd>& cmds, std::vector<TLV>& vs, std
 
 	// the cells on screen (from the landscape and sea triangles), each with the smallest depth key it was drawn with
 	struct Cell { int cx, cz; float key, back; };
-	std::unordered_map<uint32_t, Cell> cells;
+	static Cell cells[N * N];
+	static uint32_t in[N * N], now; // in this frame's list
+	now++;
 	size_t last_terrain = SIZE_MAX, first_water = SIZE_MAX, first_other = SIZE_MAX;
 	for (size_t i = 0; i < cmds.size() && i < tags.size(); i++) {
 		int t = tags[i];
@@ -441,23 +493,31 @@ void terrain_prepare(const std::vector<DrawCmd>& cmds, std::vector<TLV>& vs, std
 			float mx, mz;
 			map_of(s, cx, cz, mx, mz);
 			Cell cl = { (int)floorf(mx), (int)floorf(mz), vs[k].z, vs[k].z };
-			uint32_t key = (uint32_t)wrap(cl.cx) | (uint32_t)wrap(cl.cz) << 8;
-			auto it = cells.find(key);
-			if (it == cells.end()) cells[key] = cl;
-			else it->second.key = std::min(it->second.key, cl.key), it->second.back = std::max(it->second.back, cl.back);
+			int e = wrap(cl.cz) * N + wrap(cl.cx);
+			if (in[e] != now) in[e] = now, cells[e] = cl;
+			else cells[e].key = std::min(cells[e].key, cl.key), cells[e].back = std::max(cells[e].back, cl.back);
 		}
 	}
 	// after the landscape (the coast cells are drawn under the water first), before anything stands on it
 	g_ocean_at = last_terrain == SIZE_MAX ? first_water : last_terrain + 1;
 	if (first_other < g_ocean_at) g_ocean_at = first_water != SIZE_MAX ? first_water : first_other;
 	if (g_ocean_at == SIZE_MAX) return;
-	std::vector<const Cell*> order;
-	for (auto& kv : cells) order.push_back(&kv.second);
-	std::sort(order.begin(), order.end(), [](const Cell* a, const Cell* b) { return a->key > b->key; }); // far to near: waves cover waves behind
-	for (const Cell* cp : order) {
-		const Cell& c = *cp;
+	std::vector<Cell> order;
+	for (int e = 0; e < N * N; e++) {
+		if (in[e] == now) { order.push_back(cells[e]); continue; }
+		// beside one of them: the game leaves out what its own flat sea has off the screen, but a wave can lift it into view
+		for (int k = 0; k < 9; k++) {
+			int dx = k % 3 - 1, dz = k / 3 - 1, j = wrap(e / N + dz) * N + wrap(e % N + dx);
+			if (in[j] != now) continue;
+			order.push_back({ cells[j].cx - dx, cells[j].cz - dz, cells[j].key, cells[j].back });
+			break;
+		}
+	}
+	std::sort(order.begin(), order.end(), [](const Cell& a, const Cell& b) { return a.key > b.key; }); // far to near: waves cover waves behind
+	for (const Cell& c : order) {
 		int x0 = wrap(c.cx), z0 = wrap(c.cz), x1 = wrap(c.cx + 1), z1 = wrap(c.cz + 1);
-		if (!s.water[z0 * N + x0] && !s.water[z0 * N + x1] && !s.water[z1 * N + x0] && !s.water[z1 * N + x1]) continue;
+		const int at[4] = { z0 * N + x0, z0 * N + x1, z1 * N + x0, z1 * N + x1 };
+		if (std::none_of(at, at + 4, [&](int e) { return s.water[e] || s.shore[e] > 0; })) continue; // the water reaches a bit into the land's cells
 		// corners back in camera-relative world (unwrapped like the triangles they came from)
 		float rx0 = (c.cx * 512.f - s.pivot_x) * 0.5f, rz0 = (c.cz * 512.f - s.pivot_z) * 0.5f;
 		const float cs[4][2] = { { 0, 0 }, { 256, 0 }, { 256, 256 }, { 0, 256 } };
@@ -515,11 +575,14 @@ vec3 surfaceNormal(vec2 m) // of the smooth surface, world
 }
 )";
 
-// the smooth surface (smooth_h on the CPU): monotone cubic through the map's points, B-spline at the water's edge; 8 texels per cell
+// the smooth surface (smooth_h on the CPU): monotone cubic through the map's points, B-spline at the water's edge, shifted there; 8 texels per cell
 static const char* SMOOTH_CS = R"(#version 460 core
 layout(local_size_x = 16, local_size_y = 16) in;
 layout(r32f, binding = 0) uniform writeonly image2D o_s;
-uniform sampler2D u_h;
+layout(rg16f, binding = 1) uniform writeonly image2D o_shift; // for the ground's colours
+layout(binding = 0) uniform sampler2D u_h;
+layout(binding = 1) uniform sampler2D u_shore;
+layout(binding = 2) uniform sampler2D u_field; // 2 per cell
 float H(ivec2 p) { return texelFetch(u_h, p & 127, 0).r; }
 float tng(float a, float b) { return a * b <= 0.0 ? 0.0 : 2.0 * a * b / (a + b); }
 float herm(float p0, float p1, float m0, float m1, float t)
@@ -533,10 +596,27 @@ float bspl(float a, float b, float c, float d, float t)
 	float t2 = t * t, t3 = t2 * t, s = 1.0 - t;
 	return (s * s * s * a + (3.0 * t3 - 6.0 * t2 + 4.0) * b + (-3.0 * t3 + 3.0 * t2 + 3.0 * t + 1.0) * c + t3 * d) / 6.0;
 }
+vec4 weights(float t)
+{
+	float t2 = t * t, t3 = t2 * t, s = 1.0 - t;
+	return vec4(s * s * s, 3.0 * t3 - 6.0 * t2 + 4.0, -3.0 * t3 + 3.0 * t2 + 3.0 * t + 1.0, t3) / 6.0;
+}
+vec2 splineAt(sampler2D f, vec2 p)
+{
+	ivec2 c = ivec2(floor(p)), n = textureSize(f, 0) - 1;
+	vec4 wx = weights(p.x - c.x), wz = weights(p.y - c.y);
+	vec2 r = vec2(0.0);
+	for (int j = 0; j < 4; j++)
+		for (int i = 0; i < 4; i++) r += wx[i] * wz[j] * texelFetch(f, (c + ivec2(i, j) - 1) & n, 0).rg;
+	return r;
+}
 void main()
 {
 	ivec2 id = ivec2(gl_GlobalInvocationID.xy);
 	vec2 m = (vec2(id) + 0.5) / 8.0;
+	vec2 shift = splineAt(u_shore, m).r * splineAt(u_field, m * 2.0);
+	imageStore(o_shift, id, vec4(shift, 0.0, 0.0));
+	m += shift;
 	ivec2 c = ivec2(floor(m));
 	vec2 f = m - vec2(c);
 	float r[4], s[4];
@@ -867,7 +947,7 @@ void main()
 )";
 
 static GLuint p_smooth, p_terrain, p_terrain_shadow, p_ocean;
-static GLuint t_h, t_smooth, t_under_col, t_under_dep;
+static GLuint t_h, t_shore, t_field, t_smooth, t_shift, t_under_col, t_under_dep;
 static GLuint p_bake, t_land, t_disp, t_idx, t_landcol, t_prints; // the painted landscape
 static bool g_paint_on;
 static int g_under_w, g_under_h;
@@ -927,16 +1007,6 @@ static void init_gpu()
 	                        { GL_TESS_CONTROL_SHADER, head + "layout(location = 0) uniform vec4 u_screen;\n" + OCEAN_TCS },
 	                        { GL_TESS_EVALUATION_SHADER, head + proj + WAVES_GLSL + OCEAN_TES },
 	                        { GL_FRAGMENT_SHADER, head + proj + WAVES_GLSL + FFT_WAVES_GLSL + OCEAN_FS } });
-	glCreateTextures(GL_TEXTURE_2D, 1, &t_h);
-	glTextureStorage2D(t_h, 1, GL_R32F, N, N);
-	glTextureParameteri(t_h, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-	glTextureParameteri(t_h, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-	glCreateTextures(GL_TEXTURE_2D, 1, &t_smooth);
-	glTextureStorage2D(t_smooth, 1, GL_R32F, N * 8, N * 8);
-	glTextureParameteri(t_smooth, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-	glTextureParameteri(t_smooth, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	glTextureParameteri(t_smooth, GL_TEXTURE_WRAP_S, GL_REPEAT);
-	glTextureParameteri(t_smooth, GL_TEXTURE_WRAP_T, GL_REPEAT);
 	p_bake = gl_program("landscape colours", { { GL_COMPUTE_SHADER, BAKE_CS } });
 	auto params = [](GLuint t, GLenum min, GLenum wrap) {
 		glTextureParameteri(t, GL_TEXTURE_MIN_FILTER, min);
@@ -944,6 +1014,14 @@ static void init_gpu()
 		glTextureParameteri(t, GL_TEXTURE_WRAP_S, wrap);
 		glTextureParameteri(t, GL_TEXTURE_WRAP_T, wrap);
 	};
+	auto make = [&](GLuint& t, GLenum fmt, int n, GLenum min) {
+		glCreateTextures(GL_TEXTURE_2D, 1, &t);
+		glTextureStorage2D(t, 1, fmt, n, n);
+		params(t, min, GL_REPEAT);
+	};
+	make(t_h, GL_R32F, N, GL_NEAREST), make(t_shore, GL_R32F, N, GL_NEAREST), make(t_field, GL_RG32F, WN, GL_NEAREST);
+	make(t_smooth, GL_R32F, N * 8, GL_LINEAR), make(t_shift, GL_RG16F, N * 8, GL_LINEAR);
+	glTextureSubImage2D(t_field, 0, 0, 0, WN, WN, GL_RG, GL_FLOAT, shift_field());
 	glCreateTextures(GL_TEXTURE_2D, 1, &t_land);
 	glTextureStorage2D(t_land, 1, GL_RGBA16F, N, N);
 	params(t_land, GL_LINEAR, GL_REPEAT);
@@ -961,8 +1039,8 @@ static void init_gpu()
 	params(t_prints, GL_LINEAR_MIPMAP_LINEAR, GL_REPEAT);
 	for (int l = 0; l < 13; l++) glClearTexImage(t_prints, l, GL_RED, GL_UNSIGNED_BYTE, nullptr);
 	if (p_terrain) {
-		const char* names[4] = { "u_land", "u_disp", "u_landcol", "u_foot" };
-		for (int k = 0; k < 4; k++) glProgramUniform1i(p_terrain, glGetUniformLocation(p_terrain, names[k]), 9 + k);
+		const char* names[5] = { "u_land", "u_disp", "u_landcol", "u_foot", "u_shift" };
+		for (int k = 0; k < 5; k++) glProgramUniform1i(p_terrain, glGetUniformLocation(p_terrain, names[k]), 9 + k);
 	}
 	glCreateVertexArrays(1, &g_ocean_vao);
 	glCreateBuffers(1, &g_ocean_vbo);
@@ -1059,13 +1137,19 @@ void terrain_gpu_frame(int vw, int vh, int sw, bool lit)
 	g_vw = (float)vw, g_vh = (float)vh;
 	// tessellation density: about tess_detail window pixels per segment
 	g_tess_px = std::max(cfg.hd.tess_detail, 2.f) * vw / std::max(sw, 1);
-	glTextureSubImage2D(t_h, 0, 0, 0, N, N, GL_RED, GL_FLOAT, g_snap.H);
-	glUseProgram(p_smooth);
-	glBindTextureUnit(0, t_h);
-	glUniform1i(glGetUniformLocation(p_smooth, "u_h"), 0);
-	glBindImageTexture(0, t_smooth, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_R32F);
-	glDispatchCompute(N * 8 / 16, N * 8 / 16, 1);
-	glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+	static uint64_t smoothed;
+	if (smoothed != g_map_hash) { // the land changed
+		smoothed = g_map_hash;
+		glTextureSubImage2D(t_h, 0, 0, 0, N, N, GL_RED, GL_FLOAT, g_snap.H);
+		glTextureSubImage2D(t_shore, 0, 0, 0, N, N, GL_RED, GL_FLOAT, g_snap.shore);
+		glUseProgram(p_smooth);
+		const GLuint in[3] = { t_h, t_shore, t_field }, out[2] = { t_smooth, t_shift };
+		glBindTextures(0, 3, in);
+		glBindSamplers(0, 3, nullptr);
+		glBindImageTextures(0, 2, out);
+		glDispatchCompute(N * 8 / 16, N * 8 / 16, 1);
+		glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+	}
 	if (g_tess_on) set_proj(p_terrain), set_proj(p_terrain_shadow), land_gpu_frame();
 	if (g_ocean_on) {
 		set_proj(p_ocean);
@@ -1155,9 +1239,9 @@ bool terrain_draw_hook(size_t i, const DrawCmd& c, int tag, bool& rebind)
 		glBindTextureUnit(7, t_smooth);
 		glBindSampler(7, 0);
 		if (g_paint_on) {
-			GLuint t[4] = { t_land, t_disp, t_landcol, t_prints };
-			glBindTextures(9, 4, t);
-			glBindSamplers(9, 4, nullptr);
+			GLuint t[5] = { t_land, t_disp, t_landcol, t_prints, t_shift };
+			glBindTextures(9, 5, t);
+			glBindSamplers(9, 5, nullptr);
 		}
 		glBindVertexArray(r_vao());
 		glPatchParameteri(GL_PATCH_VERTICES, 3);
@@ -1195,7 +1279,7 @@ int terrain_rt_triangle(const TLV* v, int n, float* out, int max_tris)
 		float p[3] = { r[0][0] * wa + r[1][0] * wb + r[2][0] * wc, 0, r[0][2] * wa + r[1][2] * wb + r[2][2] * wc };
 		float mx, mz;
 		map_of(g_snap, p[0], p[2], mx, mz);
-		p[1] = smooth_h(g_snap.H, mx, mz);
+		p[1] = smooth_h(g_snap, mx, mz);
 		view_of_rel(p, e);
 	};
 	int k = 0;

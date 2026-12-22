@@ -463,11 +463,15 @@ static void __cdecl h_pool(void* buf, int size)
 // +0x24002e; cursors 0xa68f58 and 0xa68f6c, starts 0xa68f68 and 0xa68f5c, vertex count 0xa68f54) and draws it when
 // the texture changes (0x47cff7); an emitter finding the batch full leaves its triangles out. Zoomed out, the sea alone
 // is more than that: before each record is emitted (0x47d061), a batch near full is drawn and started again as there.
+// The game binds a batch's texture (0x59df90) only as it draws it (0x47cf19); unbound, the split-off part would wear the
+// batch before's: the far sea in coast cells or interface art.
 typedef int(__fastcall* DrawBatch)(void* renderer, void*, void* vb, int nverts, void* ib, int nidx);
 static void __cdecl flush_if_full(uint8_t* r)
 {
 	int nv = (G(int32_t, 0xa68f58) - G(int32_t, 0xa68f68)) / 32, ni = (G(int32_t, 0xa68f6c) - G(int32_t, 0xa68f5c)) / 2;
 	if (std::max(nv, ni) + 1024 <= 0x2000) return;
+	if (void* tex = G(void*, 0x59df90)) ((int(__fastcall*)(void*))0x509820)(tex);
+	else (*(IDirect3DDevice2**)(r + 0x26))->SetRenderState(D3DRENDERSTATE_TEXTUREHANDLE, 0);
 	if (((DrawBatch)0x47d660)(r, nullptr, r + 0x20002e, nv, r + 0x24002e, ni)) {
 		static int failed;
 		if (!failed++) logf("batch: drawing a full one failed");

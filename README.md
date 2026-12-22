@@ -21,10 +21,13 @@ modern light. None of it is new art. Everything is computed from what the game a
 - 🏔️ **A smooth landscape:** the game drew every map cell as two flat triangles. Now it is a tessellated surface through every point
   of the height map, so heights stay exact for gameplay, and every spell that shapes the land reshapes it live.
 - 🌊 **A new sea:** a GPU FFT ocean with long swells, stochastic tiling so nothing repeats, foam, a swash on the shore, refraction,
-  caustics and sun glints. It takes each level's own sea colour: blue, green, gold, purple or red.
+  caustics and sun glints, and shores that bend naturally instead of following the map's squares. It takes each level's own
+  sea colour: blue, green, gold, purple or red.
 - 🎨 **Sharp ground:** the game painted each landscape cell into a tiny 32×32 texture. Its painter now runs for every screen pixel,
   with the level's own tables, plus coded ground materials: rock on slopes, sand with ripples, worn paths, snow and growth.
 - 🗿 **Smooth models:** buildings, trees, stone heads and totems are rounded by tessellation, and sharp edges stay sharp.
+- 🛖 **Sharp models and people:** buildings, objects and people are redrawn at 4x from your own game files as they load: full colours, no dither
+  dots, crisp edges, fine grain, and leaves on the trees. It is all code: no AI and no replacement art.
 - 🪨 **Surface relief:** automatic normal mapping from the game's own textures, so the sun picks out sand, grass, rock and walls.
 - 💡 **Ray tracing (optional, DXR 1.1):** traced sun shadows over the whole view, ambient occlusion, bounced sunlight and water
   that reflects the shore.
@@ -60,6 +63,8 @@ rendered at 2560×1440 on the first level by the hidden test harness. The subtle
 | **Sharp landscape**<br><sub>The game's cell painter run for every pixel, instead of a 32×32 texture a cell stretched over the screen.</sub> | <img src="docs/media/fx-ground-off.webp" width="360"> | <img src="docs/media/fx-ground-on.webp" width="360"> |
 | **Ground materials**<br><sub>Coded sand grain, ripples, rock plates and growth, with their own bumps and gloss.</sub> | <img src="docs/media/fx-materials-off.webp" width="360"> | <img src="docs/media/fx-materials-on.webp" width="360"> |
 | **Smooth models**<br><sub>Rounded by tessellation; creases stay sharp.</sub> | <img src="docs/media/fx-models-off.webp" width="360"> | <img src="docs/media/fx-models-on.webp" width="360"> |
+| **Sharp models**<br><sub>Building and object textures redrawn at 4x from the game's own: full colours, no dither dots, crisp edges, leaves.</sub> | <img src="docs/media/fx-sharp-off.webp" width="360"> | <img src="docs/media/fx-sharp-on.webp" width="360"> |
+| **Sharp people**<br><sub>The same for people, in every tribe's colours: clean outlines, clear hair, muscles and clothes.</sub> | <img src="docs/media/fx-people-off.webp" width="360"> | <img src="docs/media/fx-people-on.webp" width="360"> |
 | **Surface relief**<br><sub>Bumps from the textures' own shading, on the landscape and the models.</sub> | <img src="docs/media/fx-relief-off.webp" width="360"> | <img src="docs/media/fx-relief-on.webp" width="360"> |
 | **Sun shadows**<br><sub>Shadow map, or traced with ray tracing on.</sub> | <img src="docs/media/fx-shadows-off.webp" width="360"> | <img src="docs/media/fx-shadows-on.webp" width="360"> |
 | **Ambient occlusion**<br><sub>Contact shading where things meet the ground.</sub> | <img src="docs/media/fx-ao-off.webp" width="360"> | <img src="docs/media/fx-ao-on.webp" width="360"> |
@@ -118,7 +123,7 @@ Everything is in the menu (**Ctrl+O**), on six tabs. Most settings apply at once
 |---|---|
 | Display | fullscreen or window size, vsync, frame limit, interface scale and filter, 4:3 menus, anisotropic filtering, how far the wheel zooms out |
 | Lighting | sunlight, sun elevation and direction, shadow map size, strength, softness and distance, ambient occlusion, point lights, bloom, light shafts, distance haze, exposure, contrast, saturation, depth of field, smooth sprites |
-| World | smooth landscape and its detail, sharp landscape, ground fine detail, ground materials, the new sea (wave height, water clarity, foam), smooth models and their roundness, landscape and model relief |
+| World | smooth landscape and its detail, sharp landscape, ground fine detail, ground materials, the new sea (wave height, water clarity, foam), smooth models and their roundness, sharp models, sharp people, landscape and model relief |
 | Ray tracing | on/off, traced sun shadows, traced ambient occlusion, bounce light, water reflections, rays per pixel, tracing resolution |
 | Anti-aliasing | TAA or DLSS (DLAA), sharpening, DLSS 5 (strength, colour, brightening cap, style, model preset, intensity, structure, tone, resolution) |
 | Debug | views of the normals, depth, ambient occlusion, shadows, lights and each ray-traced pass |
@@ -148,7 +153,7 @@ picture back. It starts when ray tracing or DLSS is on and quits with the game. 
 - **The zoom stops by itself** before the game's renderer runs out of room, on busy views a little short of the 3× setting. Very far
   cells are drawn from one whole-map texture, so they are less detailed until the game builds their own.
 - **People cast shadows as cards** turned to the sun.
-- **With the new sea off** (smooth landscape still on), thin yellow lines can show along coast cells and the far sea looks mottled.
+- **With the new sea off** (smooth landscape still on), thin yellow lines can show along coast cells.
 - **Raise Land** has been reported not to cast sometimes. If it happens to you, please open an issue with the level and your
   settings.
 

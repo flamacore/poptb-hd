@@ -195,6 +195,8 @@ static void tab_world()
 	ImGui::BeginDisabled(!h.smooth_models);
 	slider("Roundness", h.model_smoothness, 0, 1, "%.2f", "How far the faces bend toward the rounded shape");
 	ImGui::EndDisabled();
+	check("Sharp models", h.sharp_models, "Building and object textures redrawn at 4x from the game's own:\nfull colours, no dithering, crisp edges, fine grain");
+	check("Sharp people", h.sharp_people, "The same for people and other sprites, in every tribe's colours");
 	ImGui::Separator();
 	slider("Landscape relief", h.relief, 0, 3, "%.2f", "Bumps in the light (normal mapping): on sharp ground from its own shapes,\notherwise from the textures' brightness.\n0: off");
 	slider("Model relief", h.relief_models, 0, 3, "%.2f", "The same for buildings, trees, stone heads and rocks");

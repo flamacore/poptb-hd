@@ -142,6 +142,12 @@ void trace(uint2 id : SV_DispatchThreadID)
 	float3 o = p + n * (1.0 + z * 0.0015);
 	if (cls == 3) // people face the camera; their cards face the sun: start past their own card
 		o = p + R.sun.xyz * 40.0;
+	// the landscape is traced as flat pieces of the smooth surface that is drawn: across a hollow they pass above it, and
+	// every ray from below them would be blocked. Start on top of them
+	float up;
+	uint piece;
+	if (cls == 1 && closest(p, n, 48, up, piece) && piece < R.world_tris && dot(tri_normal(piece), n) > 0.5)
+		o += n * up;
 
 	float sun = 1;
 	if ((R.effects & 1) && R.shadow_rays > 0 && (cls == 3 || dot(n, R.sun.xyz) > -0.05)) {

@@ -70,6 +70,8 @@ static const Opt OPTS[] = {
 	{ "HD", "foam", 1, &cfg.hd.foam },
 	{ "HD", "smooth_models", 0, &cfg.hd.smooth_models },
 	{ "HD", "model_smoothness", 1, &cfg.hd.model_smoothness },
+	{ "HD", "sharp_models", 0, &cfg.hd.sharp_models },
+	{ "HD", "sharp_people", 0, &cfg.hd.sharp_people },
 	{ "HD", "relief", 1, &cfg.hd.relief },
 	{ "HD", "relief_models", 1, &cfg.hd.relief_models },
 	{ "HD", "ray_tracing", 0, &cfg.hd.rt },

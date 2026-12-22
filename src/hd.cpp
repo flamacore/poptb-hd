@@ -890,6 +890,7 @@ void hd_prepare(const std::vector<DrawCmd>& cmds, std::vector<TLV>& vs, int vw, 
 	}
 	terrain_prepare(cmds, vs, g_tags, tex_average);
 	models_prepare(cmds, vs, g_tags, vw, vh);
+	people_prepare(cmds, vs, g_tags);
 }
 
 int hd_classify(const DrawCmd& c, const TLV* v)
@@ -1614,12 +1615,12 @@ void hd_end_frame() {}
 void hd_dump(const char* path)
 {
 	auto save = [&](GLuint tex, int w, int h, const char* suffix, int mode) { // mode: 1 normal, 2 depth, 3 upright rows
-		std::vector<float> px((size_t)w * h * 4);
-		glGetTextureImage(tex, 0, GL_RGBA, GL_FLOAT, (GLsizei)(px.size() * 4), px.data());
+		std::vector<float> px((size_t)w * 4); // a row at a time: a whole one is up to 280 MB
 		std::vector<uint8_t> out((size_t)w * h * 4);
-		for (int y = 0; y < h; y++)
+		for (int y = 0; y < h; y++) {
+			glGetTextureSubImage(tex, 0, 0, mode == 3 ? y : h - 1 - y, 0, w, 1, 1, GL_RGBA, GL_FLOAT, (GLsizei)(px.size() * 4), px.data());
 			for (int x = 0; x < w; x++) {
-				const float* s = &px[((size_t)(mode == 3 ? y : h - 1 - y) * w + x) * 4];
+				const float* s = &px[(size_t)x * 4];
 				uint8_t* d = &out[((size_t)y * w + x) * 4];
 				float v[3] = { s[0], s[1], s[2] };
 				if (mode == 1) for (float& c : v) c = c * 0.5f + 0.5f; // normal
@@ -1627,11 +1628,14 @@ void hd_dump(const char* path)
 				for (int k = 0; k < 3; k++) d[k] = (uint8_t)std::clamp(v[k] * 255.f + 0.5f, 0.f, 255.f);
 				d[3] = 255;
 			}
+		}
 		std::string p = path;
 		if (suffix) p.insert(p.size() - 4, suffix);
 		stbi_write_png(p.c_str(), w, h, 4, out.data(), w * 4);
+		logf("hd: saved %s %dx%d, %s", suffix ? suffix : "", w, h, r_memory_left().c_str());
 	};
 	save(g_output, g_scene.w, g_scene.h, nullptr, 0);
+	if (g_scene.w * g_scene.h > 10000000) return logf("hd: too large for the other layers"); // the driver keeps a copy of each one read back: ten at 4K fill the 2 GB
 	save(g_scene.tex[0], g_scene.w, g_scene.h, "_game", 0);
 	save(g_scene.tex[2], g_scene.w, g_scene.h, "_normal", 1);
 	save(g_scene.tex[4], g_scene.w, g_scene.h, "_depth", 2);

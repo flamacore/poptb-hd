@@ -206,6 +206,7 @@ uniform sampler2D u_land;         // per map point: light, height row, cliff
 uniform sampler2D u_disp;         // the level's detail texture (signed), 32 texels a cell
 uniform sampler2DArray u_landcol;
 uniform sampler2D u_foot;         // footprints per painter texel (0..12, / 255)
+uniform sampler2D u_shift;        // along the shores the land is drawn from this far to the side (terrain.cpp shore_shift)
 uniform vec4 u_paint;             // x: on, y: finer detail, z: coded ground, w: the colour table's first land row (0: keep its water)
 vec3 landLayer(vec2 uv, float k, float f) { return texture(u_landcol, vec3(uv, k * 5.0 + f)).rgb; }
 // noise on lattices that repeat with the map (128 cells), so nothing jumps where the world wraps
@@ -308,7 +309,7 @@ vec3 chroma(vec3 c) { return c / max(c.r + c.g + c.b, 1e-3); }
 // the ground's colour; nview: its normal (view space; relief = strength of the bumps), shine: wetness / gloss
 vec3 paintGround(vec2 m, float F, float relief, out vec3 nview, out float shine)
 {
-	vec3 p = texture(u_land, (m + 0.5 - 1.0 / 64.0) / 128.0).rgb;
+	vec3 p = texture(u_land, (m + texture(u_shift, m / 128.0).rg + 0.5 - 1.0 / 64.0) / 128.0).rgb;
 	vec2 u = m / 8.0;
 	float d = texture(u_disp, u).r, e = texture(u_disp, u + 1.0 / 256.0).r - d; // e: its slope toward +x +z, as the game's
 	const mat2 R = mat2(0.8, 0.6, -0.6, 0.8); // the finer octave: turned, ~3.4 times finer, so its grain doesn't line up
@@ -317,10 +318,10 @@ vec3 paintGround(vec2 m, float F, float relief, out vec3 nview, out float shine)
 	d += 0.5 * u_paint.y * df, e += 0.5 * u_paint.y * (texture(u_disp, uf + R * vec2(1.0 / 256.0)).r - df);
 	float row = p.y + clamp(320.0 + 3.0 * (p.y - 128.0), 320.0, 1024.0) * d / 1024.0;
 	// the game paints its lowest land in the water's colours (its shallows). With the new sea that ground is above the
-	// water (blue blotches on the beach) or seen through it: from just above the waterline, folded back into the first
-	// land colours (wet sand, below)
+	// water (blue blotches on the beach) or seen through it (a blue rim): folded back into the first land colours (wet
+	// sand, below)
+	if (row < u_paint.w) row = u_paint.w + 0.5 * (u_paint.w - row);
 	float hs = heightAt(m); // the drawn surface (the sea at 2)
-	if (u_paint.w > 0.0 && row < u_paint.w) row = mix(row, u_paint.w + 0.5 * (u_paint.w - row), smoothstep(0.5, 2.5, hs));
 	vec2 uv = vec2((clamp(p.x + e / 4.0, 0.0, 255.0) + 0.5) / 256.0, (row + 0.5) / 1152.0);
 	float k = clamp(p.z / 4.0, 0.0, 63.0), f = clamp(texture(u_foot, m / 128.0).r * 85.0, 0.0, 4.0);
 	float k0 = min(floor(k), 62.0), f0 = min(floor(f), 3.0);
@@ -717,15 +718,20 @@ static void upload_texture(Surface* s)
 				}
 			}
 	}
+	s->sharp = clarity_wanted(s);
+	int scale = s->sharp && clarity_fits(px) ? CLARITY_SCALE : 1;
+	if (s->gltex && s->gl_scale != scale) glDeleteTextures(1, &s->gltex), s->gltex = 0;
 	if (!s->gltex) {
 		glCreateTextures(GL_TEXTURE_2D, 1, &s->gltex);
 		int levels = 1;
-		while ((std::max(w, h) >> levels) > 0) levels++;
-		glTextureStorage2D(s->gltex, levels, GL_RGBA8, w, h);
+		while ((std::max(w, h) * scale >> levels) > 0) levels++;
+		glTextureStorage2D(s->gltex, levels, GL_RGBA8, w * scale, h * scale);
+		s->gl_scale = scale;
 	}
 	hd_texture_pixels(s, px.data(), w, h);
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-	glTextureSubImage2D(s->gltex, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+	if (scale > 1) clarity_draw(px, s->gltex);
+	else glTextureSubImage2D(s->gltex, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
 	glGenerateTextureMipmap(s->gltex);
 	s->tex_alpha = alpha;
 	s->dirty = false;
@@ -747,7 +753,7 @@ GLuint r_texture(Surface* s)
 {
 	if (!s) return g_white_tex;
 	Palette* pal = s->pal ? s->pal : (g_dd && g_dd->primary ? g_dd->primary->pal : nullptr);
-	if (s->dirty || !s->gltex || (s->fmt == PF_P8 && pal && pal->serial != s->pal_serial)) upload_texture(s);
+	if (s->dirty || !s->gltex || s->sharp != clarity_wanted(s) || (s->fmt == PF_P8 && pal && pal->serial != s->pal_serial)) upload_texture(s);
 	return s->gltex;
 }
 
@@ -951,7 +957,7 @@ void r_draw_cmds(int vw, int vh, size_t from, size_t to)
 		}
 		int tag = hd_classify(c, g_frame.v.data());
 		bool rebind = false;
-		bool done = terrain_draw_hook(i, c, tag, rebind) || models_draw_hook(c, tag, rebind); // the smooth landscape, the new sea, smooth models
+		bool done = terrain_draw_hook(i, c, tag, rebind) || models_draw_hook(c, tag, rebind) || people_draw_hook(i, c, tag); // the smooth landscape, the new sea, smooth models, sharp people
 		if (rebind) r_bind_game();
 		if (done) continue;
 		apply_state(c.st, tag);
@@ -1001,6 +1007,16 @@ void quad(GLuint prog, float x, float y, float w, float h, bool fbo_source)
 	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
+// of the 2 GB a 32-bit game has
+std::string r_memory_left()
+{
+	size_t left = 0, most = 0;
+	MEMORY_BASIC_INFORMATION mi;
+	for (uint8_t* a = nullptr; VirtualQuery(a, &mi, sizeof mi); a = (uint8_t*)mi.BaseAddress + mi.RegionSize)
+		if (mi.State == MEM_FREE) left += mi.RegionSize, most = std::max<size_t>(most, mi.RegionSize);
+	return "memory left " + std::to_string(left >> 20) + " MB, in one piece " + std::to_string(most >> 20) + " MB";
+}
+
 static void dump_png(const char* path, Target& t)
 {
 	std::vector<uint8_t> px((size_t)t.w * t.h * 4);
@@ -1041,15 +1057,22 @@ static void capture_frame()
 		fprintf(f, "  blend %u:%u/%u z %u/%u/%u at %u/%u/%u ck %u mb %u shade %u cull %u spec %u fog %u filt %u/%u addr %u  c0 %08x s0 %08x uv %.3f,%.3f\n",
 		        st.blend_on, st.src, st.dst, st.zenable, st.zwrite, st.zfunc, st.atest, st.afunc, st.aref, st.ckey, st.mapblend, st.shade, st.cull, st.spec, st.fog,
 		        st.mag, st.min, st.address, v0.c, v0.s, v0.u, v0.v);
+		if (hd_classify(c, g_frame.v.data()) == DC_SPRITE)
+			for (uint32_t q = c.first; q + 6 <= c.first + c.count; q += 6)
+				for (int k = 0; k < 6; k++) {
+					const TLV& v = g_frame.v[q + k];
+					fprintf(f, "%s%.3f,%.3f,%.6f,%.9f,%08x,%.6f,%.6f%s", k ? " " : "     q ", v.x, v.y, v.z, v.rhw, v.c, v.u, v.v, k == 5 ? "\n" : "");
+				}
 		if (st.tex && std::find(seen.begin(), seen.end(), st.tex) == seen.end()) {
 			seen.push_back(st.tex);
 			Surface* t = st.tex;
 			r_texture(t);
-			std::vector<uint8_t> px((size_t)t->w * t->h * 4);
+			int tw = t->w * t->gl_scale, th = t->h * t->gl_scale;
+			std::vector<uint8_t> px((size_t)tw * th * 4);
 			glGetTextureImage(t->gltex, 0, GL_RGBA, GL_UNSIGNED_BYTE, (GLsizei)px.size(), px.data());
 			char name[MAX_PATH];
 			snprintf(name, sizeof name, "%stex_%p.png", dir.c_str(), (void*)t);
-			stbi_write_png(name, t->w, t->h, 4, px.data(), t->w * 4);
+			stbi_write_png(name, tw, th, 4, px.data(), tw * 4);
 		}
 	}
 	fclose(f);
@@ -1179,6 +1202,8 @@ void r_present(Surface* src)
 	static int vsync = cfg.vsync;
 	if (vsync != cfg.vsync && wglSwapIntervalEXT && !cfg.test_frames) wglSwapIntervalEXT(vsync = cfg.vsync);
 	if (cfg.test_frames) {
+		static auto quiet = SetUnhandledExceptionFilter([](EXCEPTION_POINTERS*) -> LONG { TerminateProcess(GetCurrentProcess(), 3); return 0; }); // no error box in the user's face
+		(void)quiet;
 		input_frame((int)g_frameno);
 		static int menu_at = getenv("POPHD_MENU") ? atoi(getenv("POPHD_MENU")) : -1;
 		if (menu_at >= 0 && (int)g_frameno >= menu_at && ((int)g_frameno - menu_at) % 10 == 0) menu_test_open(((int)g_frameno - menu_at) / 10 % 6); // a tab every 10 frames
@@ -1236,8 +1261,8 @@ void r_present(Surface* src)
 			}
 		if (g_frameno % 50 == 0)
 		{
-			logf("frame %u: %zu cmds, %zu verts, 3d %d, %dx%d %s | per frame: game %.1f ms, present %.1f ms, %.1f uploads %.1f ms", g_frameno, g_frame.cmds.size(), g_frame.v.size(), (int)g_frame.has3d, vw, vh, is16 ? "16" : "8",
-			     prof_game / 50, prof_present / 50, g_prof_uploads / 50.0, g_prof_upload_ms / 50);
+			logf("frame %u: %zu cmds, %zu verts, 3d %d, %dx%d %s | per frame: game %.1f ms, present %.1f ms, %.1f uploads %.1f ms | %s", g_frameno, g_frame.cmds.size(), g_frame.v.size(), (int)g_frame.has3d, vw, vh, is16 ? "16" : "8",
+			     prof_game / 50, prof_present / 50, g_prof_uploads / 50.0, g_prof_upload_ms / 50, r_memory_left().c_str());
 			prof_game = prof_present = g_prof_upload_ms = 0, g_prof_uploads = 0;
 		}
 		static int capture_at = getenv("POPHD_CAPTURE") ? atoi(getenv("POPHD_CAPTURE")) : 0;
@@ -1247,7 +1272,7 @@ void r_present(Surface* src)
 				char p[MAX_PATH];
 				snprintf(p, sizeof p, "%spophd_frame%05u.png", cfg.dir.c_str(), g_frameno);
 				dump_png(p, g_final);
-				if (g_frame.has3d) {
+				if (g_frame.has3d && !getenv("POPHD_NOLAYERS")) {
 					snprintf(p, sizeof p, "%spophd_scene%05u.png", cfg.dir.c_str(), g_frameno);
 					hd_dump(p);
 				}
