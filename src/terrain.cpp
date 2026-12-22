@@ -275,6 +275,15 @@ static inline void map_of(const Snapshot& s, float rx, float rz, float& mx, floa
 	mx = (2 * rx + s.pivot_x) / 512.f, mz = (2 * rz + s.pivot_z) / 512.f;
 }
 
+// A sea cell beside the coast: a bend of the shore (up to a cell) can lift its ground out of the water, so its ground is
+// drawn under the new sea as the land's is
+static bool shore_sea(const Snapshot& s, int cx, int cz)
+{
+	int x0 = wrap(cx), z0 = wrap(cz) * N, x1 = wrap(cx + 1), z1 = wrap(cz + 1) * N;
+	return s.water[z0 + x0] && s.water[z0 + x1] && s.water[z1 + x0] && s.water[z1 + x1] &&
+	       (s.shore[z0 + x0] >= 1 || s.shore[z0 + x1] >= 1 || s.shore[z1 + x0] >= 1 || s.shore[z1 + x1] >= 1);
+}
+
 static bool open_sea(const Snapshot& s, float mx, float mz)
 {
 	int cx = (int)floorf(mx), cz = (int)floorf(mz);
@@ -331,7 +340,7 @@ static float wave_y(const Snapshot& s, float mx, float mz)
 		const Wave& w = g_waves[i];
 		y += w.amp * smoothstep_(0, w.reach, depth) * sinf(w.kx * px + w.kz * pz - w.w * (float)fmod(s.time, 3600.0) + w.phase);
 	}
-	return y;
+	return std::max(y, -0.5f * std::max(depth, 0.f));
 }
 
 // ---------------------------------------------------------------- the lift (proj.cpp, while the game projects)
@@ -360,6 +369,9 @@ static bool g_tess_on, g_ocean_on;
 static size_t g_ocean_at = SIZE_MAX;
 static bool g_ocean_drawn;
 static std::vector<float> g_patches; // ocean: 4 corners x (rel x, rel z, depth key, 0)
+static std::vector<GLint> g_bed;     // the game's sea triangles in the cells of shore_sea: their ground
+static std::vector<GLsizei> g_bed_n;
+static RState g_bed_st;              // and the state they were drawn with
 static float g_sea_tint[3] = { 0.10f, 0.32f, 0.42f };
 
 static M3f inverse3(const M3f& a)
@@ -428,7 +440,7 @@ void terrain_prepare(const std::vector<DrawCmd>& cmds, std::vector<TLV>& vs, std
 	g_tess_on = g_ocean_on = false;
 	g_ocean_at = SIZE_MAX;
 	g_ocean_drawn = false;
-	g_patches.clear();
+	g_patches.clear(), g_bed.clear(), g_bed_n.clear();
 	if (!s.valid || !g_frame_ok) return;
 	// (the far landscape is all the far cells in one draw, below: not a model's)
 	for (size_t i = 0; i < cmds.size() && i < tags.size(); i++)
@@ -449,7 +461,7 @@ void terrain_prepare(const std::vector<DrawCmd>& cmds, std::vector<TLV>& vs, std
 			for (int j = 0; j < 3; j++) rel_of(t[j], r), cx += r[0] / 3, cz += r[2] / 3;
 			map_of(s, cx, cz, mx, mz);
 			int x0 = wrap((int)floorf(mx)), z0 = wrap((int)floorf(mz)), x1 = wrap(x0 + 1), z1 = wrap(z0 + 1);
-			bool sea = s.water[z0 * N + x0] && s.water[z0 * N + x1] && s.water[z1 * N + x0] && s.water[z1 * N + x1];
+			bool sea = s.water[z0 * N + x0] && s.water[z0 * N + x1] && s.water[z1 * N + x0] && s.water[z1 * N + x1] && !shore_sea(s, x0, z0);
 			if (!(g_ocean_on && sea) && on_the_map(s, t[0]) && on_the_map(s, t[1]) && on_the_map(s, t[2])) continue;
 			TLV m = t[0];
 			m.x = (t[0].x + t[1].x + t[2].x) / 3, m.y = (t[0].y + t[1].y + t[2].y) / 3, m.rhw = (t[0].rhw + t[1].rhw + t[2].rhw) / 3;
@@ -493,6 +505,10 @@ void terrain_prepare(const std::vector<DrawCmd>& cmds, std::vector<TLV>& vs, std
 			float mx, mz;
 			map_of(s, cx, cz, mx, mz);
 			Cell cl = { (int)floorf(mx), (int)floorf(mz), vs[k].z, vs[k].z };
+			if (t == DC_WATER && shore_sea(s, cl.cx, cl.cz)) {
+				g_bed_st = c.st;
+				g_bed.push_back(k), g_bed_n.push_back(3);
+			}
 			int e = wrap(cl.cz) * N + wrap(cl.cx);
 			if (in[e] != now) in[e] = now, cells[e] = cl;
 			else cells[e].key = std::min(cells[e].key, cl.key), cells[e].back = std::max(cells[e].back, cl.back);
@@ -783,6 +799,7 @@ vec3 waves(vec2 m, float depth, out float jac)
 		float w = b.y * kl * amp * s;
 		jxx -= w * dir.x * dir.x, jzz -= w * dir.y * dir.y, jxz -= w * dir.x * dir.y;
 	}
+	d.y = max(d.y, -0.5 * max(depth, 0.0)); // troughs that add up don't bare the bed
 	jac = jxx * jzz - jxz * jxz;
 	return d;
 }
@@ -1183,9 +1200,29 @@ bool terrain_tess_active() { return g_tess_on; }
 bool terrain_ocean_active() { return g_ocean_on; }
 const float* terrain_sea_tint() { return g_sea_tint; }
 
+// the landscape's program, for a draw with this state
+static void use_terrain(const RState& st)
+{
+	glUseProgram(p_terrain);
+	apply_state(st, DC_TERRAIN);
+	glBindTextureUnit(7, t_smooth);
+	glBindSampler(7, 0);
+	if (g_paint_on) {
+		GLuint t[5] = { t_land, t_disp, t_landcol, t_prints, t_shift };
+		glBindTextures(9, 5, t);
+		glBindSamplers(9, 5, nullptr);
+	}
+	glBindVertexArray(r_vao());
+	glPatchParameteri(GL_PATCH_VERTICES, 3);
+}
+
 static void draw_ocean()
 {
 	g_ocean_drawn = true;
+	if (g_tess_on && !g_bed.empty()) {
+		use_terrain(g_bed_st);
+		glMultiDrawArrays(GL_PATCHES, g_bed.data(), g_bed_n.data(), (GLsizei)g_bed.size());
+	}
 	if (g_patches.empty()) return;
 	Target& sc = g_scene;
 	if (!t_under_col || g_under_w != sc.w || g_under_h != sc.h) {
@@ -1234,17 +1271,7 @@ bool terrain_draw_hook(size_t i, const DrawCmd& c, int tag, bool& rebind)
 	if (g_ocean_on && !g_ocean_drawn && i >= g_ocean_at) draw_ocean(), rebind = true;
 	if (g_ocean_on && tag == DC_WATER) return true; // the game's sea: replaced
 	if (g_tess_on && tag == DC_TERRAIN && c.kind == CMD_TRIS) {
-		glUseProgram(p_terrain);
-		apply_state(c.st, tag);
-		glBindTextureUnit(7, t_smooth);
-		glBindSampler(7, 0);
-		if (g_paint_on) {
-			GLuint t[5] = { t_land, t_disp, t_landcol, t_prints, t_shift };
-			glBindTextures(9, 5, t);
-			glBindSamplers(9, 5, nullptr);
-		}
-		glBindVertexArray(r_vao());
-		glPatchParameteri(GL_PATCH_VERTICES, 3);
+		use_terrain(c.st);
 		glDrawArrays(GL_PATCHES, c.first, c.count);
 		rebind = true;
 		return true;

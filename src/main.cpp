@@ -168,6 +168,9 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID)
 		cfg.dir = path;
 		cfg.dir.resize(cfg.dir.find_last_of("\\/") + 1);
 		InitializeCriticalSection(&g_logcs);
+		// the CD version's launcher (HW_SW_Select.exe) asks DirectDraw for a 3D card and waits for the game: it only gets
+		// the answer, the log and the hooks are the game's
+		if (!_strnicmp(path + cfg.dir.size(), "HW_SW", 5)) return TRUE;
 		g_log = fopen((cfg.dir + "poptb-hd.log").c_str(), "w");
 		load_config();
 		logf("poptb-hd starting in %s (test %d)", cfg.dir.c_str(), cfg.test_frames);

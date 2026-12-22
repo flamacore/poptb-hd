@@ -316,6 +316,8 @@ void game_init()
 		g_known = nt->FileHeader.TimeDateStamp == 0x365c12fc && nt->OptionalHeader.SizeOfImage == 0x94c000;
 		logf("game exe %s (timestamp %08lx)", g_known ? "is 1.01 (known)" : "unknown: no address patches", nt->FileHeader.TimeDateStamp);
 	}
+	// the game's own FRAMERATEMOUSE switch, as in GOG's exe: draw the mouse pointer with the frame, not from a thread of its own
+	if (g_known) *(int*)0x5d54d8 = 1;
 	hook_import("KERNEL32.dll", "GetTickCount", h_GetTickCount);
 	proj_init();
 	// the game's EnumDisplayModes callback drops modes wider or taller than 1600: lift that to 8192

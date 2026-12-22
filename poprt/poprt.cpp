@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include "nvsdk_ngx_helpers.h" // NVIDIA DLSS SDK (include dir + nvsdk_ngx_s.lib on the build line)
 #include "nvsdk_ngx_helpers_d3d.h"
 #include "poprt_shared.h"
@@ -56,8 +57,8 @@ static void status(uint32_t bits, const char* msg)
 	logf("status: %s\n", msg);
 }
 struct Busy { // around slow one-off steps, so the game waits for this frame's answer instead of giving up
-	Busy() { sh->busy = 1; }
-	~Busy() { sh->busy = 0; }
+	Busy() { sh->busy = sh->busy + 1; }
+	~Busy() { sh->busy = sh->busy - 1; }
 };
 static void note(const char* fmt, ...) // a line for the game's menu (and the log); keeps the status bits
 {
@@ -824,6 +825,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
 	LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 	pid = argc > 1 ? (uint32_t)_wtoi(argv[1]) : 0;
 	_wfopen_s(&g_log, L"poprt.log", L"w");
+	if (!g_log) { // the game under Program Files: Windows redirects the 32-bit game's own files, not ours
+		wchar_t p[MAX_PATH + 16];
+		GetTempPathW(MAX_PATH, p);
+		wcscat_s(p, L"poprt.log");
+		_wfopen_s(&g_log, p, L"w");
+	}
 	if (!g_log)
 		return 1;
 	logf("poprt for game process %u\n", pid);
@@ -857,6 +864,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
 	status(POPRT_OK_DEVICE | (dlssAvail ? POPRT_OK_DLSS : 0) | (rtAvail ? POPRT_OK_RT : 0), dlssAvail ? "DLSS ready" : "DLSS unavailable: put nvngx_dlss.dll in the game folder");
 
 	uint32_t last = sh->submitted;
+	std::optional<Busy> first(std::in_place); // the first request compiles the shaders when the driver has not cached them: over 250 ms
 	HANDLE waits[2] = { go, game };
 	while (!sh->quit) {
 		const DWORD w = WaitForMultipleObjects(2, waits, FALSE, 500);
@@ -869,6 +877,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
 			last = n;
 			const ULONGLONG t0 = GetTickCount64();
 			frame(n);
+			first.reset();
 			if (GetTickCount64() - t0 > 100)
 				logf("request %u (%s) took %llu ms\n", n, sh->slot[n % POPRT_SLOTS].kind == POPRT_TRACE ? "trace" : "present", GetTickCount64() - t0);
 			sh->acked = n;

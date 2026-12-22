@@ -2,16 +2,19 @@ Populous: The Beginning HD
 https://github.com/flamacore/poptb-hd
 
 Install
-1. Open the game folder, the one with D3DPopTB.exe
-   (GOG: C:\Program Files (x86)\GOG Galaxy\Games\Populous 3).
+1. Open the game folder, the one with D3DPopTB.exe:
+   GOG:       C:\Program Files (x86)\GOG Galaxy\Games\Populous 3
+   popre.net: C:\Program Files (x86)\Bullfrog\Populous
 2. If there is a ddraw.dll already (GOG ships one), rename it to ddraw.dll.gog.
 3. Copy ddraw.dll, poprt.exe and poprt_nvngx.dll_forwarder.dll into the folder.
+   If Windows asks for administrator permission, choose Continue.
    poprt.exe and the forwarder are optional: without them you get everything
    except ray tracing and DLSS.
 4. DLSS (optional, NVIDIA RTX): also put NVIDIA's nvngx_dlss.dll in the folder,
    from https://github.com/NVIDIA/DLSS (lib/Windows_x86_64/rel/). For the
    unofficial DLSS 5 model, also nvngx_dlssnr.dll. Neither is included.
-5. Start Populous: The Beginning as usual.
+5. Start Populous: The Beginning. In the popre.net version's start window,
+   choose "Direct3D Hardware".
 
 In game
   Ctrl+O            settings (Save writes poptb-hd.ini)
@@ -20,7 +23,14 @@ In game
   Middle drag       turn and tilt the camera (Shift + middle drag: the game's pan)
 
 Uninstall: delete ddraw.dll, poprt.exe and poprt_nvngx.dll_forwarder.dll, and
-rename ddraw.dll.gog back to ddraw.dll.
+rename ddraw.dll.gog back to ddraw.dll (GOG).
+
+Both versions on one PC: install into each folder. They share their saves, in
+the folder of the version you installed last. To see older saves, copy the files
+from the other folder's "save" there.
 
 Problems: poptb-hd.log and poprt.log in the game folder say what was found and
-why something is off. Please attach both to an issue on GitHub.
+why something is off. Please attach both to an issue on GitHub. The popre.net
+version's files are in
+%LOCALAPPDATA%\VirtualStore\Program Files (x86)\Bullfrog\Populous
+(saves, poptb-hd.ini, poptb-hd.log) and %TEMP% (poprt.log).

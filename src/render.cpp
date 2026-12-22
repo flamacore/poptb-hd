@@ -1106,6 +1106,10 @@ RECT r_display_rect()
 
 void r_present(Surface* src)
 {
+	// OpenGL belongs to the thread that draws. The CD copies' mouse pointer has a thread of its own, which writes it into the
+	// primary surface whenever the mouse moves: that shows with the next frame
+	static const DWORD thread = GetCurrentThreadId();
+	if (GetCurrentThreadId() != thread) return;
 	static double prof_end, prof_game, prof_present;
 	double prof_t0 = qpc_ms();
 	if (prof_end) prof_game += prof_t0 - prof_end;

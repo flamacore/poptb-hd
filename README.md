@@ -102,23 +102,45 @@ rendered at 2560×1440 on the first level by the hidden test harness. The subtle
 
 | | |
 |---|---|
-| **Game** | _Populous: The Beginning_, `D3DPopTB.exe` 1.01. Developed on the GOG release. The game-memory features check for this build and stay off for any other executable. |
+| **Game** | Your own copy of _Populous: The Beginning_: the **GOG release**, or the **patched 1.03 version from [popre.net](https://www.popre.net/)** (Populous Reincarnated). Both are the same `D3DPopTB.exe` 1.01 inside. The game-memory features check for this build and stay off for any other executable. |
 | **GPU** | OpenGL 4.6. Ray tracing needs DirectX Raytracing 1.1 (NVIDIA RTX 20 series or later, AMD RX 6000 or later, Intel Arc). DLSS needs an NVIDIA RTX GPU. Developed on an RTX 4080 SUPER. |
 | **OS** | Windows 10 or 11. |
 
 ## Installation
 
 1. **Download** `poptb-hd.zip` from the [latest release](https://github.com/flamacore/poptb-hd/releases/latest).
-2. **Open the game folder**, the one with `D3DPopTB.exe` (GOG: `C:\Program Files (x86)\GOG Galaxy\Games\Populous 3`). GOG ships its
-   own `ddraw.dll` there: rename it to `ddraw.dll.gog`.
-3. **Copy** `ddraw.dll`, `poprt.exe` and `poprt_nvngx.dll_forwarder.dll` from the zip into the folder. `poprt.exe` and the forwarder
-   are optional: without them you get everything except ray tracing and DLSS.
+2. **Open your version's game folder**, the one with `D3DPopTB.exe`:
+
+   | Version | Usual folder | Before you copy |
+   |---|---|---|
+   | **GOG** | `C:\Program Files (x86)\GOG Galaxy\Games\Populous 3` | Rename GOG's own `ddraw.dll` to `ddraw.dll.gog`. |
+   | **popre.net** (Populous Reincarnated) | `C:\Program Files (x86)\Bullfrog\Populous` | Nothing to rename. |
+
+3. **Copy** `ddraw.dll`, `poprt.exe` and `poprt_nvngx.dll_forwarder.dll` from the zip into the folder. If Windows asks for administrator
+   permission, choose **Continue**. `poprt.exe` and the forwarder are optional: without them you get everything except ray tracing and
+   DLSS.
 4. **DLSS (optional).** Put NVIDIA's `nvngx_dlss.dll` in the folder, from NVIDIA's
    [DLSS repository](https://github.com/NVIDIA/DLSS) (`lib/Windows_x86_64/rel/`) or a game that ships it. For DLSS 5, also
    `nvngx_dlssnr.dll` from the DLSS 5 tool you use. Neither is included here.
-5. **Play.** Start the game as usual. Press **Ctrl+O** for the settings.
+5. **Play.** Press **Ctrl+O** in the game for the settings.
+   - **GOG:** start the game as usual.
+   - **popre.net:** start _Populous The Beginning_ from the Start menu, choose **Direct3D Hardware** and press **OK**. _Software
+     Rendered_ runs too, but the game then draws the picture itself, so there is no HD.
 
-**Uninstall:** delete the three files and rename `ddraw.dll.gog` back to `ddraw.dll`.
+**Uninstall:** delete the three files. On GOG, also rename `ddraw.dll.gog` back to `ddraw.dll`.
+
+### Playing both versions on one PC
+
+Install the port in each folder; each version keeps its own settings. **Saves are shared:** the game saves to the folder its installer
+wrote to the registry, and both installers use the same entry. So both versions use the save folder of **whichever you installed last**,
+and older saves seem to be gone. They aren't: close the game and copy the files from the old folder's `save` into the new one's. Both
+versions read the same saves.
+
+### Where the popre.net version keeps its files
+
+Its folder is under `Program Files`, where Windows doesn't let games write. Windows puts the files the game writes here instead:
+`%LOCALAPPDATA%\VirtualStore\Program Files (x86)\Bullfrog\Populous`. That's where to look for your saves (`SAVE`), `poptb-hd.ini` and
+`poptb-hd.log`. `poprt.log` is in `%TEMP%`.
 
 ## Controls
 
@@ -133,7 +155,7 @@ rendered at 2560×1440 on the first level by the hidden test harness. The subtle
 ## Settings
 
 Everything is in the menu (**Ctrl+O**), on six tabs. Most settings apply at once; the menu marks the few that need a restart.
-**Save** writes `poptb-hd.ini` in the game folder.
+**Save** writes `poptb-hd.ini` in the game folder ([popre.net version](#where-the-poprenet-version-keeps-its-files): elsewhere).
 
 | Tab | What you can change |
 |---|---|
@@ -160,12 +182,14 @@ picture back. It starts when ray tracing or DLSS is on and quits with the game. 
 - **DLSS 5 (unofficial)** runs NVIDIA's neural rendering model over the finished picture. NVIDIA doesn't release or support it for
   this use.
 
-`poptb-hd.log` and `poprt.log` in the game folder say what was found (GPU, DLSS, ray tracing) and why something is off.
+`poptb-hd.log` and `poprt.log` in the game folder ([popre.net version](#where-the-poprenet-version-keeps-its-files): elsewhere) say what
+was found (GPU, DLSS, ray tracing) and why something is off.
 
 ## Known limitations
 
 - **One game build:** the game-memory features (smooth landscape, sharp ground, the camera, the zoom) need `D3DPopTB.exe` 1.01.
   _Undiscovered Worlds_ (`D3DPopTBUW.exe`) is untested.
+- **Online play** through the popre.net Matchmaker is untested with the port.
 - **The zoom stops by itself** before the game's renderer runs out of room, on busy views a little short of the 3× setting. Very far
   cells are drawn from one whole-map texture, so they are less detailed until the game builds their own.
 - **People cast shadows as cards** turned to the sun.
@@ -176,7 +200,8 @@ picture back. It starts when ray tracing or DLSS is on and quits with the game. 
 ## 🚩 Bug and crash reports
 
 Open a [GitHub issue](https://github.com/flamacore/poptb-hd/issues) with your GPU, what you were doing, and your settings, and
-attach `poptb-hd.log`, `poprt.log` and `poptb-hd.ini` from the game folder.
+attach `poptb-hd.log`, `poprt.log` and `poptb-hd.ini` from the game folder
+([popre.net version](#where-the-poprenet-version-keeps-its-files): elsewhere). Say which version of the game you have.
 
 ## How it works
 
