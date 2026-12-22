@@ -50,6 +50,22 @@ modern light. None of it is new art. Everything is computed from what the game a
 | **Zoom out far past the game's limit** | **The new sea takes the level's own water colour** |
 | <img src="docs/media/zoom.webp" width="400" alt="Zooming out over a village to the horizon"> | <img src="docs/media/sea.webp" width="400" alt="Sun glints on the lava level's golden sea"> |
 
+### Natural shores
+
+The game's map draws every coast as a staircase of squares. With the new sea on, the shoreline bends into headlands and coves, with
+the beach, the shallows and the foam following it.
+
+<p align="center">
+  <img src="docs/media/shores.webp" width="820" alt="Circling an island whose shoreline curves into small headlands and coves">
+</p>
+
+| The map's own shoreline | Natural shores |
+|:---:|:---:|
+| <img src="docs/media/shores-wide-before.webp" width="400" alt="Two islands with straight coasts and square corners"> | <img src="docs/media/shores-wide-after.webp" width="400" alt="The same islands with curved, irregular coasts"> |
+| <img src="docs/media/shores-close-before.webp" width="400" alt="A strait between two coasts that run in straight lines"> | <img src="docs/media/shores-close-after.webp" width="400" alt="The same strait with small capes and bays"> |
+
+<p align="center"><sub>The same view a second apart, with only the shoreline switched. It is only drawn this way: the game still plays on its own map.</sub></p>
+
 ---
 
 ## Effects one by one
