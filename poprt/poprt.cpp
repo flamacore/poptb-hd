@@ -22,7 +22,6 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
-#include <optional>
 #include "nvsdk_ngx_helpers.h" // NVIDIA DLSS SDK (include dir + nvsdk_ngx_s.lib on the build line)
 #include "nvsdk_ngx_helpers_d3d.h"
 #include "poprt_shared.h"
@@ -56,10 +55,6 @@ static void status(uint32_t bits, const char* msg)
 	strncpy_s(sh->message, msg, _TRUNCATE);
 	logf("status: %s\n", msg);
 }
-struct Busy { // around slow one-off steps, so the game waits for this frame's answer instead of giving up
-	Busy() { sh->busy = sh->busy + 1; }
-	~Busy() { sh->busy = sh->busy - 1; }
-};
 static void note(const char* fmt, ...) // a line for the game's menu (and the log); keeps the status bits
 {
 	char msg[256];
@@ -236,7 +231,6 @@ static bool dlss_ready()
 	static int fails;
 	if (!dlssAvail || fails >= 3)
 		return false;
-	Busy busy;
 	NVSDK_NGX_DLSS_Create_Params cp{};
 	cp.Feature = { W, H, W, H, NVSDK_NGX_PerfQuality_Value_DLAA };
 	cp.InFeatureCreateFlags = NVSDK_NGX_DLSS_Feature_Flags_MVLowRes;
@@ -343,7 +337,6 @@ static bool nr_load()
 		return false;
 	}
 	nr.tried = true;
-	Busy busy;
 	HMODULE fwd = LoadLibraryW(L"poprt_nvngx.dll_forwarder.dll");
 	PFN_FwdLoad load = fwd ? (PFN_FwdLoad)GetProcAddress(fwd, "fwd_load") : nullptr;
 	PFN_FwdInit init = fwd ? (PFN_FwdInit)GetProcAddress(fwd, "fwd_init") : nullptr;
@@ -407,7 +400,6 @@ static bool nr_ready(const PoprtFrame& f)
 	static int fails;
 	if (fails >= 3)
 		return false;
-	Busy busy;
 	nr.w = std::max(64u, (UINT)(W * want[5] / 100) & ~7u);
 	nr.h = std::max(64u, (UINT)(H * want[5] / 100) & ~7u);
 	nr_params(f, true);
@@ -587,7 +579,6 @@ static void rt_alloc(const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS&
 	const UINT64 scratch = std::max(bi.ScratchDataSizeInBytes, ti.ScratchDataSizeInBytes);
 	if (rtBlas && bi.ResultDataMaxSizeInBytes <= rtBlasSize && scratch <= rtScratchSize)
 		return;
-	Busy busy;
 	gpu_flush();
 	const auto AS = D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE;
 	rtBlasSize = bi.ResultDataMaxSizeInBytes * 3 / 2, rtScratchSize = scratch * 3 / 2;
@@ -864,7 +855,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
 	status(POPRT_OK_DEVICE | (dlssAvail ? POPRT_OK_DLSS : 0) | (rtAvail ? POPRT_OK_RT : 0), dlssAvail ? "DLSS ready" : "DLSS unavailable: put nvngx_dlss.dll in the game folder");
 
 	uint32_t last = sh->submitted;
-	std::optional<Busy> first(std::in_place); // the first request compiles the shaders when the driver has not cached them: over 250 ms
 	HANDLE waits[2] = { go, game };
 	while (!sh->quit) {
 		const DWORD w = WaitForMultipleObjects(2, waits, FALSE, 500);
@@ -877,7 +867,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int)
 			last = n;
 			const ULONGLONG t0 = GetTickCount64();
 			frame(n);
-			first.reset();
 			if (GetTickCount64() - t0 > 100)
 				logf("request %u (%s) took %llu ms\n", n, sh->slot[n % POPRT_SLOTS].kind == POPRT_TRACE ? "trace" : "present", GetTickCount64() - t0);
 			sh->acked = n;

@@ -227,9 +227,9 @@ static bool finish(uint32_t n, int from, int to)
 {
 	s_sh->submitted = n;
 	SetEvent(s_go);
-	// 250 ms per request, up to a minute while the helper says it's busy (creating DLSS, loading DLSS 5)
+	// as long as the helper lives, up to a minute: compiling shaders, creating DLSS and loading DLSS 5 take seconds
 	for (DWORD waited = 0; s_sh->acked != n;)
-		if (WaitForSingleObject(s_ack, 250) == WAIT_TIMEOUT && (!s_sh->busy || (waited += 250) >= 60000 || WaitForSingleObject(s_proc, 0) == WAIT_OBJECT_0))
+		if (WaitForSingleObject(s_ack, 250) == WAIT_TIMEOUT && ((waited += 250) >= 60000 || WaitForSingleObject(s_proc, 0) == WAIT_OBJECT_0))
 			break;
 	if (s_sh->acked != n) {
 		die("Stopped: the helper stopped answering (see poprt.log)");

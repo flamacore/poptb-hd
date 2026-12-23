@@ -19,7 +19,7 @@
 #include <stdint.h>
 
 #define POPRT_MAGIC 0x54525050u // "PPRT"
-#define POPRT_VERSION 2
+#define POPRT_VERSION 3
 #define POPRT_SLOTS 4
 #define POPRT_MAX_TRIS 262144
 #define POPRT_MAX_CARDS 16384
@@ -115,7 +115,6 @@ typedef struct {
 	char message[256];        // one line for the menu
 
 	volatile uint32_t submitted, acked;
-	volatile uint32_t busy;   // helper is in a slow one-off step (creating DLSS, loading the DLSS 5 model): the game waits longer
 	PoprtFrame slot[POPRT_SLOTS];
 	PoprtGeometry geo;
 } PoprtShared;
