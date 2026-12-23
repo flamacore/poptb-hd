@@ -764,7 +764,7 @@ static void frame_present(const PoprtFrame& f, UINT a) // DLSS on the lit world
 		NVSDK_NGX_D3D12_DLSS_Eval_Params ep{};
 		ep.Feature.pInColor = color, ep.Feature.pInOutput = out;
 		ep.pInDepth = depth, ep.pInMotionVectors = motion;
-		ep.InJitterOffsetX = -f.jitter[0], ep.InJitterOffsetY = -f.jitter[1]; // NGX takes the sample offset; the game moved the projection
+		ep.InJitterOffsetX = f.jitter[0], ep.InJitterOffsetY = f.jitter[1]; // NGX takes how far the picture moved, not negated (measured: any other signs blur and flicker)
 		ep.InRenderSubrectDimensions = { W, H };
 		ep.InReset = f.reset || dlssFresh;
 		ep.InMVScaleX = ep.InMVScaleY = 1.0f;
